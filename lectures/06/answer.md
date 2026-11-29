@@ -146,7 +146,77 @@ AIにとっての「USB-Cポート」のような役割を果たし、様々な�
 
 <!-- 基礎・実装・発展のどれか1つに取り組めば完了です。 -->
 
-- 取り組んだレベル：基礎 / 実装 / 発展
+- 取り組んだレベル：発展>他ソフトの MCP 設定を調べて比較（対象：Claude Code）
 - やったこと：
+  - Claude Code の公式ドキュメント（MCP クイックスタート）で、設定の場所・コマンド起動の書き方・URL 接続の書き方・有効範囲の4点を調べた。
+  - 講座のリポジトリに影響しないよう、練習用リポジトリの Codespace 内に空のフォルダ（`~/mcp-test`）を作り、Claude Code（v2.1.332、Pro プラン）で実際に設定して動作を確かめた。
+    - URL 接続：`claude mcp add --transport http claude-code-docs https://code.claude.com/docs/mcp`
+    - コマンド起動（演習 STEP 3 と同じ fetch）：`claude mcp add --scope project fetch -- uvx mcp-server-fetch==2026.11.11 --no-readability-js`
+  - 演習の `app/mcp_servers.json` と比べた。
 - 結果：
+  調べた4点>
+  | 項目 | Claude Code |
+  |---|---|
+  | 設定の場所 | `~/.claude.json`（local・user スコープ）と、プロジェクト直下の `.mcp.json`（project スコープ）。ほかに claude.ai アカウントのコネクタも自動で読み込まれる |
+  | コマンド起動の書き方 | `"type": "stdio"` に `command` と `args` を書く。CLI では `claude mcp add <名前> -- <コマンド>` |
+  | URL 接続の書き方 | `"type": "http"` に `url` を書く。CLI では `claude mcp add --transport http <名前> <URL>` |
+  | 有効範囲 | local（既定。自分だけ・そのプロジェクトだけ）／project（`.mcp.json`。リポジトリを共有する全員）／user（自分だけ・全プロジェクト） |
+  実際に確かめたこと>
+  - URL 接続で追加すると `to local config` と表示され、`File modified: /home/codespace/.claude.json [project: /home/codespace/mcp-test]` と出た。local スコープは `~/.claude.json` の中にプロジェクトごとに保存される。
+  - `claude mcp list` では、自分で追加した `claude-code-docs` のほかに、claude.ai で接続済みの Google Drive・Gmail などが `claude.ai ...` という名前で並んだ。`/mcp` で見ると、これらの Config location は `claude.ai` だった。
+  - 「claude-code-docs サーバーで MCP_TIMEOUT を調べて」と頼むと `Called claude-code-docs` と表示され、MCP のツールが呼ばれたことを確認できた。
+  - project スコープで fetch を追加して起動すると、「New MCP server found in this project: fetch」と承認を求められた。
+  - 自動で作られた `.mcp.json` の中身：
+    ```json
+    {
+      "mcpServers": {
+        "fetch": {
+          "type": "stdio",
+          "command": "uvx",
+          "args": [
+            "mcp-server-fetch==2026.11.11",
+            "--no-readability-js"
+          ],
+          "env": {}
+        }
+      }
+    }
+    ```
+  - 承認後に「https://modelcontextprotocol.io/ の冒頭を日本語で3行に要約して」と頼むと `Called fetch` と表示され、演習 STEP 3 と同じ fetch サーバーが Claude Code からも使えた。
+
+  ■演習の `app/mcp_servers.json` との比較
+  演習のファイル（STEP 4 まで終えた状態）：
+  ```json
+  {
+    "mcpServers": {
+      "glossary": {
+        "command": "uv",
+        "args": ["run", "python", "-m", "app.mcp_server"]
+      },
+      "fetch": {
+        "command": "uvx",
+        "args": ["mcp-server-fetch==2026.11.11", "--no-readability-js"]
+      },
+      "aws": {"url": "https://knowledge-mcp.global.api.aws"}
+    }
+  }
+  ```
+
+  | 観点 | 演習（`app/mcp_servers.json`） | Claude Code（`.mcp.json` など） |
+  |---|---|---|
+  | 全体の形 | `mcpServers` の下にサーバー名ごとに書く | 同じ |
+  | コマンド起動 | `command` と `args` | 同じ `command` と `args` に、`"type": "stdio"` と `"env": {}` が付く |
+  | URL 接続 | `url` だけ | `"type": "http"` と `url` |
+  | 種類の見分け方 | `command` があれば起動、`url` があれば接続 | `type` で明示する |
+  | 設定の場所 | ファイル1つ | スコープで保存先が分かれる（`~/.claude.json`、`.mcp.json`）。claude.ai のコネクタも加わる |
+  | 追加の方法 | ファイルを手で編集 | `claude mcp add` コマンド、またはファイルを直接編集 |
+  | 承認 | なし | project スコープのサーバーは初回に承認が必要 |
+  | ツールの確認 | `--list-tools` | `/mcp` → サーバーを選択 → View tools |
+
+  fetch の `command` と `args` はまったく同じ書き方だった。そのため、演習の設定は `type` を足せば、ほぼそのまま Claude Code の `.mcp.json` に移せそうだと分かった。
+
 - 気づき・疑問：
+  - 自分で追加していない claude.ai のコネクタ（Gmail など）まで自動で使える状態になっていたのには驚いた。使うツールが増えるほど、モデルに渡る説明文も増える。演習の「外部ツールを足す前の確認」のとおり、何がつながっているかを `claude mcp list` や `/mcp` で確認する習慣が大事。
+  - 演習の `--trace` ではツールの引数まで見えたが、Claude Code の通常画面では「Called fetch」のようにまとめて表示される。引数まで確認したいときにどう見ればよいか。
+  - Claude Code は auto mode が既定で、ツール呼び出しの承認を自動で判断していた。権限の扱いが、演習のエージェントとは大きく違っていた。
+  - project スコープの承認は、クローンしたリポジトリが勝手にサーバーを起動しないための仕組みだと分かった。演習の設定ファイルにはこの確認がないので、他人のリポジトリの設定をそのまま実行するときは注意が必要だと思った。
