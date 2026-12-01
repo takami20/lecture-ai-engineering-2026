@@ -4,24 +4,73 @@
 
 <!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。plan は、problem.md の STEP 3 の手順 5 のコマンド（`terraform show -no-color day7.tfplan | sed ...`）の結果から貼ります。終わらなかった STEP は、空欄のままでかまいません。 -->
 
-- STEP 3 の plan の最後の行：
+- STEP 3 の plan の最後の行：Plan: 36 to add, 0 to change, 0 to destroy.
 - STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
 
-```text
+```test
+  # aws_lambda_function.chat will be created
+  + resource "aws_lambda_function" "chat" {
+      + architectures                  = (known after apply)
+      + arn                            = (known after apply)
+      + code_sha256                    = (known after apply)
+      + filename                       = "./.build/chat_lambda.zip"
+      + function_name                  = "simplechat-chat"
+      + handler                        = "index.lambda_handler"
+      + id                             = (known after apply)
+      + invoke_arn                     = (known after apply)
+      + last_modified                  = (known after apply)
+      + memory_size                    = 128
+      + package_type                   = "Zip"
+      + publish                        = false
+      + qualified_arn                  = (known after apply)
+      + qualified_invoke_arn           = (known after apply)
+      + region                         = "us-east-1"
+      + reserved_concurrent_executions = -1
+      + response_streaming_invoke_arn  = (known after apply)
+      + role                           = (known after apply)
+      + runtime                        = "python3.14"
+      + signing_job_arn                = (known after apply)
+      + signing_profile_version_arn    = (known after apply)
+      + skip_destroy                   = false
+      + source_code_hash               = "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM="
+      + source_code_size               = (known after apply)
+      + tags_all                       = {
+          + "Environment" = "Dev"
+          + "ManagedBy"   = "Terraform"
+          + "Project"     = "simplechat"
+        }
+      + timeout                        = 30
+      + version                        = (known after apply)
 
+      + environment {
+          + variables = {
+              + "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
+              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock"
+            }
+        }
+
+      + ephemeral_storage (known after apply)
+
+      + logging_config (known after apply)
+
+      + tracing_config (known after apply)
+    }
 ```
 
-- STEP 4 の apply の最後の行：
-- STEP 4 の `cloudfront_distribution_id`：
-- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
-- STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
+- STEP 4 の apply の最後の行：Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
+- STEP 4 の `cloudfront_distribution_id`：E3KCBV5UEFDREL
+- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：HTTP/2 401
+- STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：Using model: us.amazon.nova-lite-v1:0
 
 ```text
+2026-12-01T15:35:45.170000+00:00 2026/12/01/[$LATEST]7c8167d1d06a4442995c05de2719e387 Using model: us.amazon.nova-lite-v1:0
+2026-12-01T15:35:49.012000+00:00 2026/12/01/[$LATEST]7c8167d1d06a4442995c05de2719e387 Bedrock response: {"output": {"message": {"content": [{"text": "演習を途中でやめる場合には、以下のステップを踏むことをお勧めします：\n\n1. **現状の保存：**\n   - 作業を保存し、進捗状況を記録しておきます。例えば、ファイルを保存したり、メモを取ったりします。\n\n2. **環境のクリーンアップ：**\n   - 使用していたツールやアプリケーションを閉じます。必要なリソースを開放しておきます。\n\n3. **適切な終了方法：**\n   - 演習やプロジェクトが実行中のツールやプログラムがある場合は、適切な方法で終了します。例えば、開発環境の場合はビルドやサーバーを停止します。\n\n4. **フィードバック：**\n   - もし可能であれば、途中でやめる理由や今後の予定について、チームや指導者にフィードバックしておきます。これにより、他のメンバーがあなたに代わって対応できる場合もあります。\n\n5. **計画の再評価：**\n   - 将来的に同じような状況に陥らないよう、スケジュールや計画を見直し、改善点を見つけることが重要です。\n\n6. **学習の継続：**\n   - もし時間的余裕がある場合、途中でやめた部分から再開して学習を続けることを検討します。途中でやめた部分は、後で復習することで理解が深まることが多いです。\n\nこれらのステップを踏むことで、演習を中断しても無駄にならずに済み、また次回の学習に役立てることができます。"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 13, "outputTokens": 330, "totalTokens": 343, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-01T15:35:49.032000+00:00 2026/12/01/[$LATEST]7c8167d1d06a4442995c05de2719e387 REPORT RequestId: bbd2aaf4-d03d-4431-8076-cff5fbb5656b      Duration: 5582.68 ms    Billed Duration: 5898 ms        Memory Size: 128 MB     Max Memory Used: 90 MB    Init Duration: 314.80 ms
 
 ```
 
 - 気づき・疑問：
-
+認証情報があるかないかで、動きが違うことが確認できた。また、ログでトークン数などがわかるためどのくらいのコストがかかっているかがわかるのがいいと思った。宿題は明日やろうと思っているのだが、片付けをしなくても大丈夫か不安になった。
 ## 宿題
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
