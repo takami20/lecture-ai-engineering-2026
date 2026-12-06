@@ -71,15 +71,83 @@
 
 - 気づき・疑問：
 認証情報があるかないかで、動きが違うことが確認できた。また、ログでトークン数などがわかるためどのくらいのコストがかかっているかがわかるのがいいと思った。宿題は明日やろうと思っているのだが、片付けをしなくても大丈夫か不安になった。
-## 宿題
+
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
+- どこまで進んだか：基礎
+- やったこと：演習（STEP 1〜6）で作ったアプリの動作をログで確認。公開範囲・構成を Terraform のコードと `terraform state list` で確認し、推論の月額を試算した。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
+
+#### 動作
+
+演習の STEP 5 の Lambda のログ（`aws logs tail ... --filter-pattern '?"Using model" ?"Bedrock response" ?REPORT'`）より。
+
+| 項目 | 値 |
+|---|---|
+| 時刻 | 2026-12-01T15:35:45Z（日本時間 12/2 00:35）に受信、15:35:49Z に Bedrock の応答 |
+| 使ったモデル | `us.amazon.nova-lite-v1:0`（`Using model:` の行）。`Switching to the shared Bedrock role` の行は出ていないので、自分のアカウントの Bedrock で動いた |
+| トークン数 | 入力 13、出力 330、合計 343（`usage`）。`stopReason` は `end_turn`（途中で切れていない） |
+| 実行時間 | Duration 5582.68 ms（課金 5898 ms）、Init Duration 314.80 ms（コールドスタート）、メモリ 128 MB 中 90 MB 使用 |
+
+- 実行時間の大半は Bedrock の応答待ち（Using model から Bedrock response まで約 3.8 秒）。
+
+#### 公開範囲
+
+| 対象 | 誰が使えるか | ログインしないとできないこと |
+|---|---|---|
+| 画面の URL（CloudFront） | URL を知っている人なら誰でも、画面ファイル（HTML・JS）を取得できる。HTTP は HTTPS に転送される | 画面は表示されるが、ログインしないと質問できない |
+| 画面ファイルの S3 バケット | 一般公開はすべて禁止（Public Access Block）。CloudFront（OAC）からだけアクセスできる | S3 の URL を直接開いても読めない |
+| API（API Gateway `POST /chat`） | Cognito のトークンを付けたリクエストだけが Lambda に届く（`authorization = "COGNITO_USER_POOLS"`） | トークンなしで呼ぶと 401（演習の STEP 5 で `HTTP/2 401` を確認）。このとき Lambda は呼ばれない |
+| サインアップ・ログイン（Cognito） | `allow_admin_create_user_only = true` で、自分ではサインアップできない。ログインできるのは `allowed_emails` に書いた自分のアドレスだけ | — |
+
+- 画面の URL は誰でも開けるので、URL 自体は秘密ではない。守っているのは API（＝Bedrock を使う部分）で、そこは Cognito の認証で、登録した自分だけになっている。
+- OPTIONS（CORS のプリフライト）は認証なし（`authorization = "NONE"`）だが、ヘッダーを返すだけで Lambda は呼ばない。
+
+#### 構成
+
+`terraform state list` の結果を、「演習で作るアプリ」の表の役割ごとに分けた）。
+
+| 役割 | リソース |
+|---|---|
+| 画面の配信（CDN） | `aws_cloudfront_distribution.website`、`aws_cloudfront_origin_access_control.website` |
+| 画面ファイルの保存 | `aws_s3_bucket.website`、`aws_s3_bucket_public_access_block.website`、`aws_s3_bucket_cors_configuration.website`、`aws_s3_bucket_policy.website`、`aws_s3_object.index_html`、`aws_s3_object.config_js`、`aws_s3_object.frontend["..."]`（ビルドした画面ファイルの数だけ） |
+| 利用者の認証 | `aws_cognito_user_pool.chatbot`、`aws_cognito_user_pool_client.chatbot`、`aws_cognito_user.allowed[0]` |
+| API の入口 | `aws_api_gateway_rest_api.chatbot`、`aws_api_gateway_resource.chat`、`aws_api_gateway_authorizer.cognito`、`aws_api_gateway_method.chat_post`、`aws_api_gateway_integration.chat_post`、`aws_api_gateway_method.options[...]`、`aws_api_gateway_integration.options[...]`、`aws_api_gateway_method_response.options[...]`、`aws_api_gateway_integration_response.options[...]`、`aws_api_gateway_gateway_response.cors[...]`、`aws_api_gateway_deployment.chatbot`、`aws_api_gateway_stage.prod` |
+| アプリの処理 | `aws_lambda_function.chat`、`aws_lambda_permission.api_gateway`（API Gateway から Lambda を呼ぶ許可）、`aws_iam_role.chat_lambda`（実行ロール） |
+| 回答の生成 | Bedrock 自体は Terraform で作らない。`aws_iam_role_policy.chat_lambda_bedrock`（`bedrock:InvokeModel` などの許可）と、Lambda の環境変数 `MODEL_ID` |
+| ログ | `aws_cloudwatch_log_group.chat_lambda`、`aws_iam_role_policy_attachment.chat_lambda_basic`（ログを書く権限） |
+
+- 合計 36 個（apply の `36 added` と一致）。
+
+#### 月額試算（推論）
+
+前提：
+
+- 質問数：利用者 100 人 × 1 日 10 回 × 20 日 = **20,000 回／月**
+- 1 回あたりのトークン数：STEP 5 のログの `usage` から、**入力 13、出力 330**（会話の履歴なしの 1 問目）
+- モデル：`us.amazon.nova-lite-v1:0`（us-east-1、オンデマンド）
+- 単価：入力 **0.06 ドル／100 万トークン**、出力 **0.24 ドル／100 万トークン**
+
+計算：
+
+```text
+1 回あたり = 13 × 0.06/1,000,000 + 330 × 0.24/1,000,000
+           = 0.00000078 + 0.0000792
+           = 0.00007998 ドル
+月額       = 20,000 × 0.00007998 ≒ 1.60 ドル／月（約 240 円、1 ドル 150 円として）
+```
+
+- 費用のほぼすべて（99%）は出力トークン。回答を短くさせる（`maxTokens` を下げる、指示で短くする）と、ほぼ比例して安くなる。
+- 会話を続けると、それまでの履歴が毎回入力に加わる。仮に 1 回あたりの入力が平均 1,000 トークンになっても、入力分は 20,000 × 1,000 × 0.06/1,000,000 = 1.2 ドル増えるだけで、合計 約 2.8 ドル／月。
+- 推論以外（無料利用枠を引く前、目安）：Lambda は 20,000 回 × 約 5.9 秒 × 0.125 GB ≒ 14,750 GB 秒で約 0.25 ドル＋リクエスト料金 約 0.004 ドル、API Gateway（REST）は約 0.07 ドル。CloudFront・S3・CloudWatch Logs は、この利用量ならいずれも数セント程度。推論と合わせても、月 2 ドル前後の見込み。無料利用枠の条件は別途確認する。
+
 - AI ツールを使った箇所と、自分で確かめた範囲：
+  - AI（Claude）を使った箇所：基礎の記録の下書き（公開範囲・構成を Terraform のコードから整理、料金の調べものと月額の計算）
+  - 自分で確かめた範囲：ログの値を演習の出力と照合した／terraform state list を実行して構成の表と一致することを確かめた／Bedrock の料金ページで Nova Lite の単価を確かめた／計算を確かめた 
 - 気づき・疑問：
+  - 推論の費用は出力トークンでほぼ決まり、1 回 0.0001 ドル以下と安い。一方、回答に 5 秒以上かかるので、注意が必要。
+  - 画面の URL は誰でも開けるが、API は Cognito で守られているので、URL が漏れても Bedrock を勝手に使われることはない。どこで守っているかを、構成ごとに分けて考えることが大事だと分かった。
 
 ### 実装 の記録
 
@@ -123,6 +191,8 @@
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
+- 片付けの状況：後で行う（予定の時期：20261231）
 - `terraform destroy` の最後の行：
 - state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
+
+
